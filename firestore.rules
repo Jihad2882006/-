@@ -1,0 +1,44 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() { return request.auth != null; }
+    function role() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role; }
+    function isTeacher() { return isSignedIn() && (role() == 'teacher' || role() == 'admin'); }
+    function isAdmin() { return isSignedIn() && role() == 'admin'; }
+
+    // Users: a user can read/write their own profile. Teachers/admin can read all (for student management).
+    match /users/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isTeacher());
+      allow create: if isSignedIn() && request.auth.uid == uid;
+      allow update: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow delete: if isAdmin();
+    }
+
+    // Lessons: anyone signed in can read (student-side filters by grade client-side + via query).
+    // Only teachers/admin can write.
+    match /lessons/{id} {
+      allow read: if isSignedIn();
+      allow write: if isTeacher();
+    }
+
+    // Materials: same pattern as lessons.
+    match /materials/{id} {
+      allow read: if isSignedIn();
+      allow write: if isTeacher();
+    }
+
+    // Quizzes: students can read; only teachers/admin write.
+    match /quizzes/{id} {
+      allow read: if isSignedIn();
+      allow write: if isTeacher();
+    }
+
+    // Quiz attempts: a student can create/read their own; teachers/admin can read all.
+    match /attempts/{id} {
+      allow read: if isSignedIn() && (resource.data.studentId == request.auth.uid || isTeacher());
+      allow create: if isSignedIn() && request.resource.data.studentId == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+  }
+}
